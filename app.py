@@ -193,7 +193,7 @@ game_html = r"""<!DOCTYPE html>
             scene.add(stripe);
             laneStripes.push(stripe);
         }
-    }
+    } #
 
     // Bordas laterais da pista
     const borderGeo = new
