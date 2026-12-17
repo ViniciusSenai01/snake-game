@@ -376,4 +376,22 @@ game_html = r"""<!DOCTYPE html>
 
             if (r.mesh.position.z > 20 || r.mesh.position.z < -160) {
                 scene.remove(r.mesh);
-                rivals.splice(i
+                rivals.splice(i, 1);
+                spawnRival();
+            }
+        }
+
+        scoreEl.textContent = score;
+        distanceEl.textContent = `${Math.floor(distance)} m`;
+        speedEl.textContent = `${Math.round(velocityZ * 3.2)} km/h`;
+
+        renderer.render(scene, camera);
+        requestAnimationFrame(loop);
+    }
+
+    resetGame();
+</script>
+</body>
+</html>"""
+
+components.html(game_html, height=560, scrolling=False)
