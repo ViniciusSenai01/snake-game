@@ -21,214 +21,173 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-game_html = r"""<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<style>
-    * {
-        box-sizing: border-box;
-        user-select: none;
-        margin: 0;
-        padding: 0;
-    }
-    body {
-        background: transparent;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        color: #f8fafc;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-    }
-    #hud {
-        width: 100%;
-        max-width: 720px;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 10px 16px;
-        background: #0f172a;
-        border: 2px solid #334155;
-        border-bottom: none;
-        border-radius: 12px 12px 0 0;
-        font-weight: 700;
-        font-size: 0.98rem;
-    }
-    .stat {
-        background: #1e293b;
-        padding: 5px 12px;
-        border-radius: 8px;
-        color: #38bdf8;
-    }
-    .stat-lap {
-        color: #4ade80;
-    }
-    #wrap {
-        position: relative;
-        width: 100%;
-        max-width: 720px;
-        aspect-ratio: 16 / 10;
-        background: #0284c7;
-        border: 2px solid #334155;
-        border-radius: 0 0 12px 12px;
-        overflow: hidden;
-    }
-    canvas {
-        display: block;
-        width: 100%;
-        height: 100%;
-        outline: none;
-    }
-    #end-screen {
-        position: absolute;
-        inset: 0;
-        background: rgba(2, 6, 23, 0.88);
-        display: none;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 14px;
-        text-align: center;
-        padding: 20px;
-    }
-    #end-screen h1 {
-        font-size: 2rem;
-        color: #4ade80;
-    }
-    #end-screen p {
-        font-size: 1.1rem;
-        color: #e2e8f0;
-    }
-    #restart-btn {
-        background: #22c55e;
-        color: #052e16;
-        border: none;
-        padding: 12px 26px;
-        font-size: 1rem;
-        font-weight: 800;
-        border-radius: 8px;
-        cursor: pointer;
-    }
-    #restart-btn:hover {
-        background: #4ade80;
-    }
-    .hint {
-        margin-top: 8px;
-        font-size: 0.88rem;
-        color: #94a3b8;
-        text-align: center;
-    }
-</style>
-</head>
-<body>
-
-<div id="hud">
-    <div>Volta: <span id="lap-hud" class="stat stat-lap">1 / 2</span></div>
-    <div>Posição: <span id="pos-hud" class="stat">1º / 4</span></div>
-    <div>Pontos: <span id="score-hud" class="stat">0</span></div>
-    <div>Vel.: <span id="speed-hud" class="stat">0 km/h</span></div>
-</div>
-
-<div id="wrap">
-    <canvas id="c" width="720" height="450" tabindex="0"></canvas>
-    <div id="end-screen">
-        <h1 id="end-title">Corrida Encerrada!</h1>
-        <p id="end-summary"></p>
-        <button id="restart-btn">Correr Novamente</button>
-    </div>
-</div>
-
-<div class="hint">
-    Setas <b>← / →</b> para esterçar na pista e <b>↑ / ↓</b> para acelerar ou frear. Complete <b>2 voltas</b>!
-</div>
-
-<script>
-    const canvas = document.getElementById('c');
-    const ctx = canvas.getContext('2d');
-    const lapHud = document.getElementById('lap-hud');
-    const posHud = document.getElementById('pos-hud');
-    const scoreHud = document.getElementById('score-hud');
-    const speedHud = document.getElementById('speed-hud');
-    const endScreen = document.getElementById('end-screen');
-    const endTitle = document.getElementById('end-title');
-    const endSummary = document.getElementById('end-summary');
-    const restartBtn = document.getElementById('restart-btn');
-
-    const HORIZON_Y = 145;
-    const LAP_DISTANCE = 4200; // Distância por volta
-    const TOTAL_LAPS = 2;
-
-    const keys = {};
-    window.addEventListener('keydown', (e) => {
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-            e.preventDefault();
-        }
-        keys[e.key] = true;
-    });
-    window.addEventListener('keyup', (e) => {
-        keys[e.key] = false;
-    });
-
-    const clouds = [
-        { x: 90, y: 42, scale: 0.9, drift: 8 },
-        { x: 310, y: 65, scale: 1.15, drift: 5 },
-        { x: 560, y: 38, scale: 0.85, drift: 10 }
-    ];
-
-    let player = {};
-    let competitors = [];
-    let isFinished = false;
-    let animId = null;
-    let lastTime = performance.now();
-
-    function createCompetitors() {
-        return [
-            {
-                name: 'Relâmpago Vermelho',
-                x: -0.45,
-                progress: -180,
-                speed: 375,
-                baseSpeed: 375,
-                body: '#ef4444',
-                accent: '#fca5a5',
-                wobblePhase: 0.4
-            },
-            {
-                name: 'Trovão Azul',
-                x: 0.42,
-                progress: -340,
-                speed: 355,
-                baseSpeed: 355,
-                body: '#3b82f6',
-                accent: '#93c5fd',
-                wobblePhase: 2.1
-            },
-            {
-                name: 'Falcão Roxo',
-                x: 0.0,
-                progress: -500,
-                speed: 340,
-                baseSpeed: 340,
-                body: '#a855f7',
-                accent: '#d8b4fe',
-                wobblePhase: 4.0
-            }
-        ];
-    }
-
-    function resetRace() {
-        isFinished = false;
-        endScreen.style.display = 'none';
-        player = {
-            name: 'Você',
-            x: -0.15,
-            progress: 0,
-            speed: 240,
-            steerVisual: 0,
-            score: 0,
-            body: '#facc15',
-            accent: '#fef08a'
-        };
-        competitors = createCompetitors();
+LINES = [
+    '<!DOCTYPE html>',
+    '<html lang="pt-BR">',
+    '<head>',
+    '<meta charset="UTF-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">',
+    '<style>',
+    '  * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }',
+    '  body { background: transparent; font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; color: #f8fafc; display: flex; flex-direction: column; align-items: center; }',
+    '  #hud { width: 100%; max-width: 720px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 16px; background: #0f172a; border: 2px solid #334155; border-bottom: none; border-radius: 12px 12px 0 0; font-weight: 700; font-size: 0.98rem; }',
+    '  .stat { background: #1e293b; padding: 5px 12px; border-radius: 8px; color: #38bdf8; }',
+    '  .stat-lap { color: #4ade80; }',
+    '  #wrap { position: relative; width: 100%; max-width: 720px; aspect-ratio: 16 / 10; background: #0284c7; border: 2px solid #334155; border-radius: 0 0 12px 12px; overflow: hidden; }',
+    '  canvas { display: block; width: 100%; height: 100%; outline: none; }',
+    '  #end-screen { position: absolute; inset: 0; background: rgba(2, 6, 23, 0.88); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 20px; }',
+    '  #end-screen h1 { font-size: 2rem; color: #4ade80; }',
+    '  #end-screen p { font-size: 1.1rem; color: #e2e8f0; }',
+    '  #restart-btn { background: #22c55e; color: #052e16; border: none; padding: 12px 26px; font-size: 1rem; font-weight: 800; border-radius: 8px; cursor: pointer; }',
+    '  #restart-btn:hover { background: #4ade80; }',
+    '  .hint { margin-top: 8px; font-size: 0.88rem; color: #94a3b8; text-align: center; }',
+    '</style>',
+    '</head>',
+    '<body>',
+    '<div id="hud">',
+    '  <div>Volta: <span id="lap-hud" class="stat stat-lap">1 / 2</span></div>',
+    '  <div>Posição: <span id="pos-hud" class="stat">1º / 4</span></div>',
+    '  <div>Pontos: <span id="score-hud" class="stat">0</span></div>',
+    '  <div>Vel.: <span id="speed-hud" class="stat">0 km/h</span></div>',
+    '</div>',
+    '<div id="wrap">',
+    '  <canvas id="c" width="720" height="450" tabindex="0"></canvas>',
+    '  <div id="end-screen">',
+    '    <h1 id="end-title">Corrida Encerrada!</h1>',
+    '    <p id="end-summary"></p>',
+    '    <button id="restart-btn">Correr Novamente</button>',
+    '  </div>',
+    '</div>',
+    '<div class="hint">Setas <b>← / →</b> esterçam na pista e <b>↑ / ↓</b> aceleram ou freiam. Complete <b>2 voltas</b>!</div>',
+    '<script>',
+    'const canvas = document.getElementById("c");',
+    'const ctx = canvas.getContext("2d");',
+    'const lapHud = document.getElementById("lap-hud");',
+    'const posHud = document.getElementById("pos-hud");',
+    'const scoreHud = document.getElementById("score-hud");',
+    'const speedHud = document.getElementById("speed-hud");',
+    'const endScreen = document.getElementById("end-screen");',
+    'const endTitle = document.getElementById("end-title");',
+    'const endSummary = document.getElementById("end-summary");',
+    'const restartBtn = document.getElementById("restart-btn");',
+    'const HORIZON_Y = 145;',
+    'const LAP_DISTANCE = 4200;',
+    'const TOTAL_LAPS = 2;',
+    'const keys = {};',
+    'window.addEventListener("keydown", (e) => { if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.key)) e.preventDefault(); keys[e.key] = true; });',
+    'window.addEventListener("keyup", (e) => { keys[e.key] = false; });',
+    'const clouds = [',
+    '  { x: 90, y: 42, scale: 0.9, drift: 8 },',
+    '  { x: 310, y: 65, scale: 1.15, drift: 5 },',
+    '  { x: 560, y: 38, scale: 0.85, drift: 10 }',
+    '];',
+    'let player = {};',
+    'let competitors = [];',
+    'let isFinished = false;',
+    'let animId = null;',
+    'let lastTime = performance.now();',
+    'function createCompetitors() {',
+    '  return [',
+    '    { name: "Relâmpago Vermelho", x: -0.45, progress: -180, speed: 375, baseSpeed: 375, body: "#ef4444", accent: "#fca5a5", phase: 0.4 },',
+    '    { name: "Trovão Azul", x: 0.42, progress: -340, speed: 355, baseSpeed: 355, body: "#3b82f6", accent: "#93c5fd", phase: 2.1 },',
+    '    { name: "Falcão Roxo", x: 0.0, progress: -500, speed: 340, baseSpeed: 340, body: "#a855f7", accent: "#d8b4fe", phase: 4.0 }',
+    '  ];',
+    '}',
+    'function resetRace() {',
+    '  isFinished = false;',
+    '  endScreen.style.display = "none";',
+    '  player = { name: "Você", x: -0.15, progress: 0, speed: 240, steerVisual: 0, score: 0, body: "#facc15", accent: "#fef08a" };',
+    '  competitors = createCompetitors();',
+    '  lastTime = performance.now();',
+    '  if (animId) cancelAnimationFrame(animId);',
+    '  animId = requestAnimationFrame(loop);',
+    '}',
+    'restartBtn.addEventListener("click", resetRace);',
+    'function project(laneX, relZ) {',
+    '  const clampedZ = Math.max(4, relZ);',
+    '  const depth = Math.min(1, 32 / clampedZ);',
+    '  const centerX = canvas.width * 0.5 + Math.sin(player.progress * 0.0016 + clampedZ * 0.002) * 32 * (1 - depth);',
+    '  const topHalfW = 46;',
+    '  const botHalfW = canvas.width * 0.44;',
+    '  const halfW = topHalfW + (botHalfW - topHalfW) * depth;',
+    '  const y = HORIZON_Y + (canvas.height - HORIZON_Y) * depth;',
+    '  const x = centerX + laneX * halfW;',
+    '  return { x, y, scale: 0.25 + depth * 0.95, depth };',
+    '}',
+    'function drawSkyAndScenery(dt) {',
+    '  const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);',
+    '  skyGrad.addColorStop(0, "#0369a1");',
+    '  skyGrad.addColorStop(0.65, "#38bdf8");',
+    '  skyGrad.addColorStop(1, "#bae6fd");',
+    '  ctx.fillStyle = skyGrad;',
+    '  ctx.fillRect(0, 0, canvas.width, HORIZON_Y);',
+    '  ctx.fillStyle = "#fef08a";',
+    '  ctx.beginPath();',
+    '  ctx.arc(610, 48, 24, 0, Math.PI * 2);',
+    '  ctx.fill();',
+    '  ctx.fillStyle = "rgba(255, 255, 255, 0.85)";',
+    '  for (const cl of clouds) {',
+    '    cl.x += cl.drift * dt;',
+    '    if (cl.x > canvas.width + 80) cl.x = -80;',
+    '    ctx.save();',
+    '    ctx.translate(cl.x, cl.y);',
+    '    ctx.scale(cl.scale, cl.scale);',
+    '    ctx.beginPath();',
+    '    ctx.arc(0, 0, 16, 0, Math.PI * 2);',
+    '    ctx.arc(16, -4, 20, 0, Math.PI * 2);',
+    '    ctx.arc(34, 0, 15, 0, Math.PI * 2);',
+    '    ctx.fill();',
+    '    ctx.restore();',
+    '  }',
+    '  ctx.fillStyle = "#166534";',
+    '  ctx.beginPath();',
+    '  ctx.moveTo(0, HORIZON_Y);',
+    '  for (let x = 0; x <= canvas.width; x += 60) {',
+    '    const h = 16 + Math.sin((x + player.progress * 0.05) * 0.02) * 10;',
+    '    ctx.lineTo(x, HORIZON_Y - h);',
+    '  }',
+    '  ctx.lineTo(canvas.width, HORIZON_Y);',
+    '  ctx.closePath();',
+    '  ctx.fill();',
+    '  const grassGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, canvas.height);',
+    '  grassGrad.addColorStop(0, "#15803d");',
+    '  grassGrad.addColorStop(1, "#14532d");',
+    '  ctx.fillStyle = grassGrad;',
+    '  ctx.fillRect(0, HORIZON_Y, canvas.width, canvas.height - HORIZON_Y);',
+    '}',
+    'function drawTrack() {',
+    '  const segments = 42;',
+    '  const segLen = 90;',
+    '  const startOffset = player.progress % segLen;',
+    '  for (let i = segments; i >= 1; i--) {',
+    '    const z1 = i * segLen - startOffset;',
+    '    const z2 = (i - 1) * segLen - startOffset;',
+    '    const p1 = project(0, z1);',
+    '    const p2 = project(0, z2);',
+    '    const half1 = 46 + (canvas.width * 0.44 - 46) * p1.depth;',
+    '    const half2 = 46 + (canvas.width * 0.44 - 46) * p2.depth;',
+    '    const isAlt = Math.floor((player.progress + z1) / segLen) % 2 === 0;',
+    '    ctx.fillStyle = isAlt ? "#ef4444" : "#f8fafc";',
+    '    ctx.beginPath();',
+    '    ctx.moveTo(p1.x - half1 * 1.12, p1.y); ctx.lineTo(p1.x - half1, p1.y);',
+    '    ctx.lineTo(p2.x - half2, p2.y); ctx.lineTo(p2.x - half2 * 1.12, p2.y);',
+    '    ctx.closePath(); ctx.fill();',
+    '    ctx.beginPath();',
+    '    ctx.moveTo(p1.x + half1, p1.y); ctx.lineTo(p1.x + half1 * 1.12, p1.y);',
+    '    ctx.lineTo(p2.x + half2 * 1.12, p2.y); ctx.lineTo(p2.x + half2, p2.y);',
+    '    ctx.closePath(); ctx.fill();',
+    '    ctx.fillStyle = isAlt ? "#1e293b" : "#263244";',
+    '    ctx.beginPath();',
+    '    ctx.moveTo(p1.x - half1, p1.y); ctx.lineTo(p1.x + half1, p1.y);',
+    '    ctx.lineTo(p2.x + half2, p2.y); ctx.lineTo(p2.x - half2, p2.y);',
+    '    ctx.closePath(); ctx.fill();',
+    '    const wPos1 = player.progress + z1;',
+    '    const wPos2 = player.progress + z2;',
+    '    if (Math.floor(wPos1 / LAP_DISTANCE) !== Math.floor(wPos2 / LAP_DISTANCE) && wPos2 >= 0) {',
+    '      for (let c = 0; c < 8; c++) {',
+    '        const tA = -1 + (2 * c) / 8;',
+    '        const tB = -1 + (2 * (c + 1)) / 8;',
+    '        ctx.fillStyle = c % 2 === 0 ? "#ffffff" : "#0f172a";',
+    '        ctx.beginPath();',
+    '        ctx.moveTo(p1.x + tA * half1, p1.y); ctx.lineTo(p1.x + tB * half1, p1.y);',
+    '        ctx.lineTo(p2.x + tB * half
