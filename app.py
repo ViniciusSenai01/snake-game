@@ -2,7 +2,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="Corrida 3D",
+    page_title="Corrida na Pista",
     page_icon="🏎️",
     layout="centered",
     initial_sidebar_state="collapsed"
@@ -16,7 +16,7 @@ st.markdown("""
         .block-container {
             padding-top: 1.5rem;
             padding-bottom: 1rem;
-            max-width: 740px;
+            max-width: 720px;
         }
     </style>
 """, unsafe_allow_html=True)
@@ -43,37 +43,43 @@ game_html = r"""<!DOCTYPE html>
     }
     #hud {
         width: 100%;
-        max-width: 680px;
+        max-width: 560px;
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 12px 18px;
+        padding: 10px 16px;
         background: #0f172a;
-        border: 2px solid #1e293b;
+        border: 2px solid #334155;
         border-bottom: none;
         border-radius: 12px 12px 0 0;
         font-weight: 700;
     }
     .stat {
         background: #1e293b;
-        padding: 6px 12px;
+        padding: 5px 12px;
         border-radius: 8px;
         color: #38bdf8;
     }
-    #viewport-wrap {
+    #wrap {
         position: relative;
         width: 100%;
-        max-width: 680px;
-        aspect-ratio: 16 / 10;
-        background: #020617;
-        border: 2px solid #1e293b;
+        max-width: 560px;
+        aspect-ratio: 4 / 5;
+        background: #15803d;
+        border: 2px solid #334155;
         border-radius: 0 0 12px 12px;
         overflow: hidden;
     }
-    #overlay {
+    canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+    }
+    #gameover {
         position: absolute;
         inset: 0;
-        background: rgba(2, 6, 23, 0.86);
+        background: rgba(15, 23, 42, 0.88);
         display: none;
         flex-direction: column;
         align-items: center;
@@ -81,27 +87,27 @@ game_html = r"""<!DOCTYPE html>
         gap: 14px;
         text-align: center;
     }
-    #overlay h1 {
+    #gameover h1 {
         color: #f87171;
         font-size: 2rem;
     }
-    #overlay p {
+    #gameover p {
         font-size: 1.15rem;
     }
-    #restart-btn {
+    #restart {
         background: #22c55e;
         color: #052e16;
         border: none;
-        padding: 12px 26px;
+        padding: 12px 24px;
         font-size: 1rem;
         font-weight: 800;
         border-radius: 8px;
         cursor: pointer;
     }
-    #restart-btn:hover {
+    #restart:hover {
         background: #4ade80;
     }
-    .controls-hint {
+    .hint {
         margin-top: 8px;
         font-size: 0.88rem;
         color: #94a3b8;
@@ -113,148 +119,44 @@ game_html = r"""<!DOCTYPE html>
 
 <div id="hud">
     <div>Pontos: <span id="score" class="stat">0</span></div>
-    <div>Distância: <span id="distance" class="stat">0 m</span></div>
-    <div>Vel.: <span id="speed" class="stat">0 km/h</span></div>
+    <div>Vel.: <span id="speed" class="stat">1.0x</span></div>
 </div>
 
-<div id="viewport-wrap">
-    <div id="overlay">
+<div id="wrap">
+    <canvas id="c" width="480" height="600" tabindex="0"></canvas>
+    <div id="gameover">
         <h1>Fim de Jogo</h1>
-        <p>Pontuação final: <strong id="final-score">0</strong></p>
-        <button id="restart-btn">Reiniciar Corrida</button>
+        <p>Placar final: <strong id="final-score">0</strong></p>
+        <button id="restart">Reiniciar</button>
     </div>
 </div>
 
-<div class="controls-hint">
-    Use as <b>setas do teclado</b> (<b>↑</b> Acelerar, <b>↓</b> Frear, <b>← / →</b> Virar). Desvie dos carros na pista!
+<div class="hint">
+    Use as <b>setas do teclado</b> (<b>← / →</b> para mudar de faixa, <b>↑ / ↓</b> para acelerar ou frear).
 </div>
 
-<script src="[https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js](https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js)"></script>
 <script>
-    const wrap = document.getElementById('viewport-wrap');
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
     const scoreEl = document.getElementById('score');
-    const distanceEl = document.getElementById('distance');
     const speedEl = document.getElementById('speed');
-    const overlay = document.getElementById('overlay');
+    const gameoverEl = document.getElementById('gameover');
     const finalScoreEl = document.getElementById('final-score');
-    const restartBtn = document.getElementById('restart-btn');
+    const restartBtn = document.getElementById('restart');
 
-    const ROAD_WIDTH = 12;
-    const LANE_X = [-3.8, 0, 3.8];
+    const ROAD_X = 70;
+    const ROAD_W = 340;
+    const LANE_W = ROAD_W / 3;
+    const LANES = [
+        ROAD_X + LANE_W * 0.5,
+        ROAD_X + LANE_W * 1.5,
+        ROAD_X + LANE_W * 2.5
+    ];
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0ea5e9);
-    scene.fog = new THREE.Fog(0x0ea5e9, 45, 130);
-
-    const camera = new THREE.PerspectiveCamera(
-        65,
-        wrap.clientWidth / wrap.clientHeight,
-        0.1,
-        160
-    );
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
-    wrap.appendChild(renderer.domElement);
-
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
-    dirLight.position.set(12, 24, 15);
-    scene.add(dirLight);
-
-    const groundGeo = new THREE.PlaneGeometry(180, 220);
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.02, -50);
-    scene.add(ground);
-
-    const roadGeo = new THREE.PlaneGeometry(ROAD_WIDTH, 220);
-    const roadMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-    const road = new THREE.Mesh(roadGeo, roadMat);
-    road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0, -50);
-    scene.add(road);
-
-    const laneStripes = [];
-    const stripeGeo = new THREE.BoxGeometry(0.25, 0.04, 3.2);
-    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-
-    for (const lx of [-1.9, 1.9]) {
-        for (let z = 10; z > -140; z -= 10) {
-            const stripe = new THREE.Mesh(stripeGeo, stripeMat);
-            stripe.position.set(lx, 0.02, z);
-            scene.add(stripe);
-            laneStripes.push(stripe);
-        }
-    }
-
-    const borderGeo = new THREE.BoxGeometry(0.5, 0.4, 220);
-    const borderMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
-    const leftBorder = new THREE.Mesh(borderGeo, borderMat);
-    leftBorder.position.set(-ROAD_WIDTH / 2 - 0.25, 0.2, -50);
-    scene.add(leftBorder);
-
-    const rightBorder = new THREE.Mesh(borderGeo, borderMat);
-    rightBorder.position.set(ROAD_WIDTH / 2 + 0.25, 0.2, -50);
-    scene.add(rightBorder);
-
-    function createCar(bodyColor) {
-        const car = new THREE.Group();
-
-        const chassis = new THREE.Mesh(
-            new THREE.BoxGeometry(1.9, 0.7, 3.8),
-            new THREE.MeshLambertMaterial({ color: bodyColor })
-        );
-        chassis.position.y = 0.65;
-        car.add(chassis);
-
-        const cabin = new THREE.Mesh(
-            new THREE.BoxGeometry(1.5, 0.55, 1.9),
-            new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
-        );
-        cabin.position.set(0, 1.22, -0.2);
-        car.add(cabin);
-
-        const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.35, 16);
-        wheelGeo.rotateZ(Math.PI / 2);
-        const wheelMat = new THREE.MeshLambertMaterial({ color: 0x090d16 });
-
-        const wheelCoords = [
-            [-1.02, 0.42, 1.2],
-            [1.02, 0.42, 1.2],
-            [-1.02, 0.42, -1.2],
-            [1.02, 0.42, -1.2]
-        ];
-        wheelCoords.forEach(([wx, wy, wz]) => {
-            const w = new THREE.Mesh(wheelGeo, wheelMat);
-            w.position.set(wx, wy, wz);
-            car.add(w);
-        });
-
-        return car;
-    }
-
-    const playerCar = createCar(0xfacc15);
-    scene.add(playerCar);
-
-    const rivalColors = [0xef4444, 0x3b82f6, 0xa855f7, 0xf97316, 0x10b981];
-    let rivals = [];
-
-    function spawnRival() {
-        const color = rivalColors[Math.floor(Math.random() * rivalColors.length)];
-        const mesh = createCar(color);
-        const lane = LANE_X[Math.floor(Math.random() * LANE_X.length)];
-        mesh.position.set(lane, 0, -110 - Math.random() * 35);
-        scene.add(mesh);
-        rivals.push({
-            mesh,
-            speed: 14 + Math.random() * 10,
-            passed: false
-        });
-    }
+    const PLAYER_W = 44;
+    const PLAYER_H = 78;
+    const ENEMY_W = 44;
+    const ENEMY_H = 78;
 
     const keys = {};
     window.addEventListener('keydown', (e) => {
@@ -262,136 +164,180 @@ game_html = r"""<!DOCTYPE html>
             e.preventDefault();
         }
         keys[e.key] = true;
-        if ((e.key === 'r' || e.key === 'R') && isGameOver) {
-            resetGame();
+        if ((e.key === 'r' || e.key === 'R') && isOver) {
+            reset();
         }
     });
     window.addEventListener('keyup', (e) => {
         keys[e.key] = false;
     });
 
-    window.addEventListener('resize', () => {
-        if (!wrap.clientWidth || !wrap.clientHeight) return;
-        camera.aspect = wrap.clientWidth / wrap.clientHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(wrap.clientWidth, wrap.clientHeight);
-    });
-
-    let playerX = 0;
-    let velocityZ = 18;
+    let playerX = LANES[1];
+    let playerY = canvas.height - 115;
+    let speed = 5.0;
     let score = 0;
-    let distance = 0;
-    let isGameOver = false;
-    let lastTime = performance.now();
+    let stripeOffset = 0;
+    let enemies = [];
+    let isOver = false;
+    let animId = null;
 
-    function resetGame() {
-        isGameOver = false;
-        overlay.style.display = 'none';
-        playerX = 0;
-        velocityZ = 18;
+    const enemyColors = ['#ef4444', '#3b82f6', '#a855f7', '#f97316', '#ec4899'];
+
+    function spawnEnemy() {
+        const lane = LANES[Math.floor(Math.random() * LANES.length)];
+        const color = enemyColors[Math.floor(Math.random() * enemyColors.length)];
+        enemies.push({
+            x: lane,
+            y: -90,
+            color,
+            extraSpeed: 1.5 + Math.random() * 2.5,
+            scored: false
+        });
+    }
+
+    function reset() {
+        isOver = false;
+        gameoverEl.style.display = 'none';
+        playerX = LANES[1];
+        playerY = canvas.height - 115;
+        speed = 5.0;
         score = 0;
-        distance = 0;
-        playerCar.position.set(0, 0, 0);
-        playerCar.rotation.y = 0;
+        stripeOffset = 0;
+        enemies = [];
+        scoreEl.textContent = '0';
+        speedEl.textContent = '1.0x';
 
-        rivals.forEach((r) => scene.remove(r.mesh));
-        rivals = [];
-        for (let i = 0; i < 4; i++) {
-            spawnRival();
-            rivals[i].mesh.position.z = -35 - i * 28;
-        }
-        lastTime = performance.now();
-        requestAnimationFrame(loop);
+        spawnEnemy();
+        enemies[0].y = -180;
+
+        if (animId) cancelAnimationFrame(animId);
+        loop();
     }
 
-    restartBtn.addEventListener('click', resetGame);
+    restartBtn.addEventListener('click', reset);
 
-    function checkCollision(a, b) {
-        return (
-            Math.abs(a.position.x - b.position.x) < 1.75 &&
-            Math.abs(a.position.z - b.position.z) < 3.4
-        );
+    function drawCar(x, y, w, h, bodyColor, isPlayer) {
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Rodas
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(-w / 2 - 4, -h / 2 + 10, 5, 16);
+        ctx.fillRect(w / 2 - 1, -h / 2 + 10, 5, 16);
+        ctx.fillRect(-w / 2 - 4, h / 2 - 26, 5, 16);
+        ctx.fillRect(w / 2 - 1, h / 2 - 26, 5, 16);
+
+        // Lataria
+        ctx.fillStyle = bodyColor;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, 9);
+        ctx.fill();
+
+        // Vidro / cabine
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.roundRect(-w / 2 + 6, -h / 2 + 18, w - 12, h - 38, 5);
+        ctx.fill();
+
+        // Faróis
+        ctx.fillStyle = isPlayer ? '#fef08a' : '#fde047';
+        ctx.fillRect(-w / 2 + 5, -h / 2 + 2, 8, 5);
+        ctx.fillRect(w / 2 - 13, -h / 2 + 2, 8, 5);
+
+        ctx.restore();
     }
 
-    function endGame() {
-        isGameOver = true;
-        finalScoreEl.textContent = score;
-        overlay.style.display = 'flex';
-    }
-
-    function loop(now) {
-        if (isGameOver) return;
-        const dt = Math.min(0.05, (now - lastTime) / 1000);
-        lastTime = now;
-
+    function update() {
         if (keys['ArrowUp']) {
-            velocityZ = Math.min(58, velocityZ + 28 * dt);
+            speed = Math.min(13, speed + 0.12);
         } else if (keys['ArrowDown']) {
-            velocityZ = Math.max(6, velocityZ - 34 * dt);
+            speed = Math.max(3, speed - 0.15);
         } else {
-            const targetCruise = Math.min(42, 18 + distance * 0.015);
-            velocityZ += (targetCruise - velocityZ) * 1.5 * dt;
+            speed += (5.0 - speed) * 0.02;
         }
 
-        let steer = 0;
-        if (keys['ArrowLeft']) steer -= 1;
-        if (keys['ArrowRight']) steer += 1;
+        const moveX = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
+        playerX += moveX * 5.2;
 
-        playerX += steer * 11.5 * dt;
-        const maxOffset = ROAD_WIDTH / 2 - 1.25;
-        playerX = Math.max(-maxOffset, Math.min(maxOffset, playerX));
+        const minX = ROAD_X + PLAYER_W / 2 + 6;
+        const maxX = ROAD_X + ROAD_W - PLAYER_W / 2 - 6;
+        playerX = Math.max(minX, Math.min(maxX, playerX));
 
-        playerCar.position.x = playerX;
-        playerCar.rotation.y = -steer * 0.14;
+        stripeOffset = (stripeOffset + speed) % 60;
 
-        camera.position.set(playerX * 0.75, 5.2, 8.5);
-        camera.lookAt(playerX * 0.75, 1.3, -12);
-
-        for (const stripe of laneStripes) {
-            stripe.position.z += velocityZ * dt;
-            if (stripe.position.z > 15) {
-                stripe.position.z -= 150;
+        if (enemies.length === 0 || enemies[enemies.length - 1].y > 140) {
+            if (Math.random() < 0.045) {
+                spawnEnemy();
             }
         }
 
-        const deltaDist = velocityZ * dt;
-        distance += deltaDist;
-        score += Math.floor(deltaDist * 0.4);
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            const en = enemies[i];
+            en.y += speed + en.extraSpeed;
 
-        for (let i = rivals.length - 1; i >= 0; i--) {
-            const r = rivals[i];
-            const relSpeed = (velocityZ - r.speed) * dt;
-            r.mesh.position.z += relSpeed;
-
-            if (!r.passed && r.mesh.position.z > playerCar.position.z + 2) {
-                r.passed = true;
-                score += 10;
+            if (!en.scored && en.y > playerY) {
+                en.scored = true;
+                score += 1;
+                scoreEl.textContent = String(score);
             }
 
-            if (checkCollision(playerCar, r.mesh)) {
-                endGame();
-                renderer.render(scene, camera);
+            const hitX = Math.abs(playerX - en.x) < (PLAYER_W + ENEMY_W) * 0.42;
+            const hitY = Math.abs(playerY - en.y) < (PLAYER_H + ENEMY_H) * 0.44;
+            if (hitX && hitY) {
+                isOver = true;
+                finalScoreEl.textContent = String(score);
+                gameoverEl.style.display = 'flex';
                 return;
             }
 
-            if (r.mesh.position.z > 20 || r.mesh.position.z < -160) {
-                scene.remove(r.mesh);
-                rivals.splice(i, 1);
-                spawnRival();
+            if (en.y > canvas.height + 90) {
+                enemies.splice(i, 1);
             }
         }
 
-        scoreEl.textContent = score;
-        distanceEl.textContent = `${Math.floor(distance)} m`;
-        speedEl.textContent = `${Math.round(velocityZ * 3.2)} km/h`;
-
-        renderer.render(scene, camera);
-        requestAnimationFrame(loop);
+        speedEl.textContent = (speed / 5.0).toFixed(1) + 'x';
     }
 
-    resetGame();
+    function draw() {
+        // Gramado nas laterais
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Asfalto
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(ROAD_X, 0, ROAD_W, canvas.height);
+
+        // Bordas da pista
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(ROAD_X - 8, 0, 8, canvas.height);
+        ctx.fillRect(ROAD_X + ROAD_W, 0, 8, canvas.height);
+
+        // Faixas tracejadas
+        ctx.fillStyle = '#f8fafc';
+        for (let laneIdx = 1; laneIdx < 3; laneIdx++) {
+            const x = ROAD_X + LANE_W * laneIdx - 2;
+            for (let y = -60 + stripeOffset; y < canvas.height; y += 60) {
+                ctx.fillRect(x, y, 4, 30);
+            }
+        }
+
+        // Rivais e jogador
+        for (const en of enemies) {
+            drawCar(en.x, en.y, ENEMY_W, ENEMY_H, en.color, false);
+        }
+        drawCar(playerX, playerY, PLAYER_W, PLAYER_H, '#facc15', true);
+    }
+
+    function loop() {
+        if (isOver) return;
+        update();
+        draw();
+        animId = requestAnimationFrame(loop);
+    }
+
+    reset();
 </script>
 </body>
 </html>"""
 
-components.html(game_html, height=560, scrolling=False)
+components.html(game_html, height=660, scrolling=False)
