@@ -2,8 +2,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(
-    page_title="Corrida 3D",
-    page_icon="🏎️",
+    page_title="Corrida - 2 Voltas",
+    page_icon="🏁",
     layout="centered",
     initial_sidebar_state="collapsed"
 )
@@ -14,9 +14,9 @@ st.markdown("""
         footer {visibility: hidden;}
         header {visibility: hidden;}
         .block-container {
-            padding-top: 1.5rem;
+            padding-top: 1.25rem;
             padding-bottom: 1rem;
-            max-width: 740px;
+            max-width: 780px;
         }
     </style>
 """, unsafe_allow_html=True)
@@ -27,7 +27,12 @@ game_html = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <style>
-    * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
+    * {
+        box-sizing: border-box;
+        user-select: none;
+        margin: 0;
+        padding: 0;
+    }
     body {
         background: transparent;
         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -38,16 +43,18 @@ game_html = r"""<!DOCTYPE html>
     }
     #hud {
         width: 100%;
-        max-width: 680px;
+        max-width: 720px;
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
-        align-items: center;
+        gap: 8px;
         padding: 10px 16px;
         background: #0f172a;
         border: 2px solid #334155;
         border-bottom: none;
         border-radius: 12px 12px 0 0;
         font-weight: 700;
+        font-size: 0.98rem;
     }
     .stat {
         background: #1e293b;
@@ -55,17 +62,26 @@ game_html = r"""<!DOCTYPE html>
         border-radius: 8px;
         color: #38bdf8;
     }
+    .stat-lap {
+        color: #4ade80;
+    }
     #wrap {
         position: relative;
         width: 100%;
-        max-width: 680px;
+        max-width: 720px;
         aspect-ratio: 16 / 10;
-        background: #020617;
+        background: #0284c7;
         border: 2px solid #334155;
         border-radius: 0 0 12px 12px;
         overflow: hidden;
     }
-    #gameover {
+    canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+    }
+    #end-screen {
         position: absolute;
         inset: 0;
         background: rgba(2, 6, 23, 0.88);
@@ -75,17 +91,28 @@ game_html = r"""<!DOCTYPE html>
         justify-content: center;
         gap: 14px;
         text-align: center;
+        padding: 20px;
     }
-    #gameover h1 { color: #f87171; font-size: 2rem; }
-    #restart {
+    #end-screen h1 {
+        font-size: 2rem;
+        color: #4ade80;
+    }
+    #end-screen p {
+        font-size: 1.1rem;
+        color: #e2e8f0;
+    }
+    #restart-btn {
         background: #22c55e;
         color: #052e16;
         border: none;
-        padding: 12px 24px;
+        padding: 12px 26px;
         font-size: 1rem;
         font-weight: 800;
         border-radius: 8px;
         cursor: pointer;
+    }
+    #restart-btn:hover {
+        background: #4ade80;
     }
     .hint {
         margin-top: 8px;
@@ -98,193 +125,110 @@ game_html = r"""<!DOCTYPE html>
 <body>
 
 <div id="hud">
-    <div>Pontos: <span id="score" class="stat">0</span></div>
-    <div>Vel.: <span id="speed" class="stat">1.0x</span></div>
+    <div>Volta: <span id="lap-hud" class="stat stat-lap">1 / 2</span></div>
+    <div>Posição: <span id="pos-hud" class="stat">1º / 4</span></div>
+    <div>Pontos: <span id="score-hud" class="stat">0</span></div>
+    <div>Vel.: <span id="speed-hud" class="stat">0 km/h</span></div>
 </div>
 
 <div id="wrap">
-    <div id="gameover">
-        <h1>Fim de Jogo</h1>
-        <p>Placar final: <strong id="final-score">0</strong></p>
-        <button id="restart">Reiniciar</button>
+    <canvas id="c" width="720" height="450" tabindex="0"></canvas>
+    <div id="end-screen">
+        <h1 id="end-title">Corrida Encerrada!</h1>
+        <p id="end-summary"></p>
+        <button id="restart-btn">Correr Novamente</button>
     </div>
 </div>
 
 <div class="hint">
-    Setas <b>← / →</b> mudam de faixa e <b>↑ / ↓</b> aceleram ou freiam em 3D.
+    Setas <b>← / →</b> para esterçar na pista e <b>↑ / ↓</b> para acelerar ou frear. Complete <b>2 voltas</b>!
 </div>
 
-<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
 <script>
-    const wrap = document.getElementById('wrap');
-    const scoreEl = document.getElementById('score');
-    const speedEl = document.getElementById('speed');
-    const gameoverEl = document.getElementById('gameover');
-    const finalScoreEl = document.getElementById('final-score');
-    const restartBtn = document.getElementById('restart');
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const lapHud = document.getElementById('lap-hud');
+    const posHud = document.getElementById('pos-hud');
+    const scoreHud = document.getElementById('score-hud');
+    const speedHud = document.getElementById('speed-hud');
+    const endScreen = document.getElementById('end-screen');
+    const endTitle = document.getElementById('end-title');
+    const endSummary = document.getElementById('end-summary');
+    const restartBtn = document.getElementById('restart-btn');
 
-    if (typeof THREE === 'undefined') {
-        wrap.innerHTML = '<div style="padding:24px;text-align:center;color:#fca5a5;">Não foi possível carregar o Three.js neste ambiente.</div>';
-    } else {
-        const ROAD_W = 12;
-        const LANES = [-3.8, 0, 3.8];
+    const HORIZON_Y = 145;
+    const LAP_DISTANCE = 4200; // Distância por volta
+    const TOTAL_LAPS = 2;
 
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0ea5e9);
-        scene.fog = new THREE.Fog(0x0ea5e9, 40, 120);
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+            e.preventDefault();
+        }
+        keys[e.key] = true;
+    });
+    window.addEventListener('keyup', (e) => {
+        keys[e.key] = false;
+    });
 
-        const camera = new THREE.PerspectiveCamera(65, wrap.clientWidth / wrap.clientHeight, 0.1, 150);
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(wrap.clientWidth, wrap.clientHeight);
-        wrap.insertBefore(renderer.domElement, gameoverEl);
+    const clouds = [
+        { x: 90, y: 42, scale: 0.9, drift: 8 },
+        { x: 310, y: 65, scale: 1.15, drift: 5 },
+        { x: 560, y: 38, scale: 0.85, drift: 10 }
+    ];
 
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.95));
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(10, 20, 12);
-        scene.add(dirLight);
+    let player = {};
+    let competitors = [];
+    let isFinished = false;
+    let animId = null;
+    let lastTime = performance.now();
 
-        const grass = new THREE.Mesh(
-            new THREE.PlaneGeometry(160, 200),
-            new THREE.MeshLambertMaterial({ color: 0x15803d })
-        );
-        grass.rotation.x = -Math.PI / 2;
-        grass.position.set(0, -0.02, -50);
-        scene.add(grass);
-
-        const road = new THREE.Mesh(
-            new THREE.PlaneGeometry(ROAD_W, 200),
-            new THREE.MeshLambertMaterial({ color: 0x1e293b })
-        );
-        road.rotation.x = -Math.PI / 2;
-        road.position.set(0, 0, -50);
-        scene.add(road);
-
-        const stripes = [];
-        const stripeGeo = new THREE.BoxGeometry(0.25, 0.04, 3);
-        const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-        for (const lx of [-1.9, 1.9]) {
-            for (let z = 10; z > -130; z -= 10) {
-                const s = new THREE.Mesh(stripeGeo, stripeMat);
-                s.position.set(lx, 0.02, z);
-                scene.add(s);
-                stripes.push(s);
+    function createCompetitors() {
+        return [
+            {
+                name: 'Relâmpago Vermelho',
+                x: -0.45,
+                progress: -180,
+                speed: 375,
+                baseSpeed: 375,
+                body: '#ef4444',
+                accent: '#fca5a5',
+                wobblePhase: 0.4
+            },
+            {
+                name: 'Trovão Azul',
+                x: 0.42,
+                progress: -340,
+                speed: 355,
+                baseSpeed: 355,
+                body: '#3b82f6',
+                accent: '#93c5fd',
+                wobblePhase: 2.1
+            },
+            {
+                name: 'Falcão Roxo',
+                x: 0.0,
+                progress: -500,
+                speed: 340,
+                baseSpeed: 340,
+                body: '#a855f7',
+                accent: '#d8b4fe',
+                wobblePhase: 4.0
             }
-        }
-
-        function makeCar(color) {
-            const g = new THREE.Group();
-            const body = new THREE.Mesh(
-                new THREE.BoxGeometry(1.9, 0.7, 3.8),
-                new THREE.MeshLambertMaterial({ color })
-            );
-            body.position.y = 0.65;
-            g.add(body);
-
-            const roof = new THREE.Mesh(
-                new THREE.BoxGeometry(1.45, 0.5, 1.8),
-                new THREE.MeshLambertMaterial({ color: 0xe2e8f0 })
-            );
-            roof.position.set(0, 1.2, -0.2);
-            g.add(roof);
-            return g;
-        }
-
-        const player = makeCar(0xfacc15);
-        scene.add(player);
-
-        let rivals = [];
-        let playerX = 0;
-        let speed = 18;
-        let score = 0;
-        let isOver = false;
-        let lastTime = performance.now();
-        const keys = {};
-        const colors = [0xef4444, 0x3b82f6, 0xa855f7, 0xf97316];
-
-        function spawnRival(zPos = -105) {
-            const mesh = makeCar(colors[Math.floor(Math.random() * colors.length)]);
-            mesh.position.set(LANES[Math.floor(Math.random() * LANES.length)], 0, zPos);
-            scene.add(mesh);
-            rivals.push({ mesh, speed: 12 + Math.random() * 8, passed: false });
-        }
-
-        function reset() {
-            isOver = false;
-            gameoverEl.style.display = 'none';
-            playerX = 0;
-            speed = 18;
-            score = 0;
-            player.position.set(0, 0, 0);
-            rivals.forEach((r) => scene.remove(r.mesh));
-            rivals = [];
-            spawnRival(-35);
-            spawnRival(-75);
-            scoreEl.textContent = '0';
-            speedEl.textContent = '1.0x';
-            lastTime = performance.now();
-            requestAnimationFrame(loop);
-        }
-
-        restartBtn.addEventListener('click', reset);
-        window.addEventListener('keydown', (e) => {
-            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
-            keys[e.key] = true;
-        });
-        window.addEventListener('keyup', (e) => { keys[e.key] = false; });
-
-        function loop(now) {
-            if (isOver) return;
-            const dt = Math.min(0.05, (now - lastTime) / 1000);
-            lastTime = now;
-
-            if (keys['ArrowUp']) speed = Math.min(45, speed + 25 * dt);
-            else if (keys['ArrowDown']) speed = Math.max(8, speed - 30 * dt);
-            else speed += (18 - speed) * 1.5 * dt;
-
-            const dir = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
-            playerX = Math.max(-4.6, Math.min(4.6, playerX + dir * 11 * dt));
-            player.position.x = playerX;
-            player.rotation.y = -dir * 0.14;
-
-            camera.position.set(playerX * 0.7, 5, 8.5);
-            camera.lookAt(playerX * 0.7, 1.2, -12);
-
-            for (const s of stripes) {
-                s.position.z += speed * dt;
-                if (s.position.z > 15) s.position.z -= 140;
-            }
-
-            for (let i = rivals.length - 1; i >= 0; i--) {
-                const r = rivals[i];
-                r.mesh.position.z += (speed - r.speed) * dt;
-                if (!r.passed && r.mesh.position.z > 2) {
-                    r.passed = true;
-                    score += 1;
-                    scoreEl.textContent = String(score);
-                }
-                if (Math.abs(player.position.x - r.mesh.position.x) < 1.7 && Math.abs(player.position.z - r.mesh.position.z) < 3.3) {
-                    isOver = true;
-                    finalScoreEl.textContent = String(score);
-                    gameoverEl.style.display = 'flex';
-                    renderer.render(scene, camera);
-                    return;
-                }
-                if (r.mesh.position.z > 18 || r.mesh.position.z < -140) {
-                    scene.remove(r.mesh);
-                    rivals.splice(i, 1);
-                    spawnRival(-105 - Math.random() * 25);
-                }
-            }
-
-            speedEl.textContent = (speed / 18).toFixed(1) + 'x';
-            renderer.render(scene, camera);
-            requestAnimationFrame(loop);
-        }
-
-        reset();
+        ];
     }
-</script>
-</body>
-</html>"""
 
-components.html(game_html, height=540, scrolling=False)
+    function resetRace() {
+        isFinished = false;
+        endScreen.style.display = 'none';
+        player = {
+            name: 'Você',
+            x: -0.15,
+            progress: 0,
+            speed: 240,
+            steerVisual: 0,
+            score: 0,
+            body: '#facc15',
+            accent: '#fef08a'
+        };
+        competitors = createCompetitors();
